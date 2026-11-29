@@ -22,6 +22,7 @@
   - [Scene from Views](#scene-from-views)
   - [Shared Infrastructure](#shared-infrastructure)
     - [Camera models](#camera-models)
+    - [Classic and learned local features](#classic-and-learned-local-features)
     - [Visual model catalog](#visual-model-catalog)
 
 <!-- /TOC -->
@@ -186,7 +187,7 @@ This paper provides a presentation of the first version of sparse semantic mappi
 
 ## Direct and Semi-Direct SLAM
 
-[`main_slam_direct.py`](../main_slam_direct.py) runs a separate SLAM pipeline that exists only in C++ ([`cpp/core/slam_direct`](../cpp/core/slam_direct/README.md)) and requires `USE_CPP_CORE`. Tracking and local mapping are descriptor-free: correspondences come from image intensities on raw pixels (grid FAST or GFTT corners, pyramidal Lucas-Kanade, photometric patch alignment). Descriptors are extracted only on separate keyframes, for the optional loop closing. The pipeline shares the configuration, datasets, camera factory, viewers and feature-trail renderer of the indirect pipeline. Dense and semantic mapping are not provided.
+[`main_slam_direct.py`](../main_slam_direct.py) runs a separate SLAM pipeline that exists only in C++ ([`cpp/core/slam/direct`](../cpp/core/slam/direct/README.md)) and requires `USE_CPP_CORE`. Tracking and local mapping are descriptor-free: correspondences come from image intensities on raw pixels (grid FAST or GFTT corners, pyramidal Lucas-Kanade, photometric patch alignment). Descriptors are extracted only on separate keyframes, for the optional loop closing. The pipeline shares the configuration, datasets, camera factory, viewers and feature-trail renderer of the indirect pipeline. Dense and semantic mapping are not provided.
 
 The [Direct SLAM guide](./direct_slam.md) gives the tracking/recovery and BA flowcharts, the depth filter, camera restrictions, parameters and run commands. This section describes the architecture.
 
@@ -230,7 +231,7 @@ This diagram shows the architecture of the *Pose Tracker*. `make_pose_tracker` c
 - `HybridPoseTracker` (`hybrid`, alias `direct`): owns a `KltPoseTracker` for the geometric seed, then applies sparse photometric refinement (`direct_aligner`) when it agrees with the geometric tracks. If the geometric seed fails, it can recover with photometric-only tracking.
 - `SemiDirectPoseTracker` (`semi_direct`): SVO-style alignment of fronto-parallel planar patches against the reference keyframe, then per-feature 2D alignment and the reprojection pose. It owns the depth seeds and is the only mode that accepts monocular input.
 
-`DirectSlam` keeps everything common to all modes: input checks, initialization, the accept/reject decision, live-track bookkeeping, keyframes and local BA. The trackers plug in through `track()`, `after_accept()`, `on_keyframe()` and `reset()`. The building blocks on the right are free functions grouped by folder: indirect (LK) code is under `klt/`, photometric code under `direct/`, and shared geometry under `geometry/` and `features/`.
+`DirectSlam` keeps everything common to all modes: input checks, initialization, the accept/reject decision, live-track bookkeeping, keyframes and local BA. The trackers plug in through `track()`, `after_accept()`, `on_keyframe()` and `reset()`. The building blocks on the right are free functions grouped by folder: LK correspondences under `lk/`, photometric code under `photometric/`, and shared geometry under `geometry/` and `features/`. Each mode has its own folder (`klt/`, `hybrid/`, `semi_direct/`).
 
 #### Direct Map and Local BA
 
@@ -263,9 +264,9 @@ The system provides a modular **sparse-SLAM core**, implemented in **both Python
 
 The C++ implementation follows a streamlined design where all core data resides in C++, with Python serving as an interface layer. C++ classes mirror their Python counterparts, maintaining identical interfaces and data field names. The bindings support zero-copy data exchange (e.g., descriptors) and safe memory ownership across the Python/C++ boundary, leveraging automatic zero-copy sharing of NumPy array memory with C++ when possible. The C++ sparse-SLAM core is enabled by default (`USE_CPP_CORE = True` in `pyslam/config_parameters.py`); set it to `False`, or launch with `PYSLAM_USE_CPP=false`, to run the Python core.
 
-A detailed overview of the C++ core architecture, design principles, and implementation details is provided in this [document](../cpp/core/slam/README.md). The C++ camera classes live in [`cpp/core/camera`](../cpp/core/camera/README.md), and the headers shared by `camera`, `slam`, `slam_direct` and `semantics` live in [`cpp/core/common`](../cpp/core/common/README.md); both are compiled into `cpp_core`.
+A detailed overview of the C++ core architecture, design principles, and implementation details is provided in this [document](../cpp/core/slam/README.md). The C++ camera classes live in [`cpp/core/camera`](../cpp/core/camera/README.md), and the headers shared by `camera`, `slam` (including `slam/direct`) and `semantics` live in [`cpp/core/common`](../cpp/core/common/README.md); both are compiled into `cpp_core`.
 
-The [direct SLAM pipeline](#direct-and-semi-direct-slam) is compiled into the same `cpp_core` module ([`cpp/core/slam_direct`](../cpp/core/slam_direct/README.md)). Unlike the sparse-SLAM core, it has no Python counterpart, so `main_slam_direct.py` requires `USE_CPP_CORE`.
+The [direct SLAM pipeline](#direct-and-semi-direct-slam) is compiled into the same `cpp_core` module ([`cpp/core/slam/direct`](../cpp/core/slam/direct/README.md)), as a subfolder of the sparse-SLAM core. Unlike the sparse-SLAM core, it has no Python counterpart, so `main_slam_direct.py` requires `USE_CPP_CORE`.
 
 ---
 
@@ -298,10 +299,34 @@ New-model mapping uses raw-pixel measurements consistently. RGB-D and calibrated
 
 The direct SLAM pipeline uses the same camera classes. All its modes accept an undistorted pinhole or a raw-pixel camera and track in the distorted pixels; for monocular or RGBD input, the runner undistorts the images of a distorted pinhole; see [Direct SLAM](./direct_slam.md#quick-start) for the supported sensors.
 
+### Classic and learned local features
+
+pySLAM supports two families of local features. *Classic* features (ORB, ORB2, SIFT, AKAZE, BRISK, FAST, ...) are hand-designed algorithms that come with OpenCV or with the compiled ORB-SLAM2 extractor: they need no model weights and are always available. *Learned* features (SuperPoint, ALIKED, DISK, XFeat, DeDoDe v2, RDD, ...) are neural networks: each has a pyslam wrapper that loads the network and its weights.
+
+<p align="center">
+<img src="./images/shared/feature_management.png" alt="Classic and Learned Feature Management"  />
+</p>
+
+The diagram shows how both families go through the same path:
+
+- A `FeatureTrackerConfigs` preset names the detector, the descriptor and the tracker type. `feature_tracker_factory` creates the `FeatureTracker`, which owns a `FeatureManager` (extraction) and a `FeatureMatcher` (matching).
+- The `FeatureManager` looks at `detector_type` and `descriptor_type` and sets the options of each feature (pyramid, non-maximum suppression, color input, ...). It takes the class of the feature from the visual model registry (`load_constructor()`, see [Visual model catalog](#visual-model-catalog)) and imports it only on first use. For a classic feature, the class is an OpenCV factory function (e.g. `cv2.ORB_create`) or one of a few small pyslam wrappers (`Orbslam2Feature2D`, `RootSIFTFeature2D`, `ShiTomasiDetector`). For a learned feature, it is a pyslam wrapper, so torch, TensorFlow or a vendor repository are loaded only when a learned feature is actually selected. Learned wrappers derive from `BaseFeature2D`, and torch-based ones run on a dedicated inference thread (`PersistentThreadAdaptor`).
+- Both families expose the same `detect` / `compute` / `detectAndCompute` methods and return the same output: a list of `cv2.KeyPoint` and an array of descriptors. From this point on, the rest of the pipeline treats them the same way.
+- `FeatureInfo` tells the matcher how to compare the descriptors: Hamming distance for binary descriptors (e.g. ORB), L2 distance for float descriptors (e.g. SIFT and the learned ones), plus a calibrated maximum descriptor distance. Its tables are built from the registry. BF and FLANN match any descriptor; XFeat and LightGlue are learned matchers for their own features.
+- Detector-free trackers (LoFTR, MASt3R, RoMa, tiny-RoMa) take a different route: a single `DetectorFreeFeatureTracker` drives them, and its matcher computes matched keypoints directly from the two images. Its `FeatureManager` is built with the `NONE` detector and descriptor, so it loads no network and no keypoints are extracted on single images.
+
 ### Visual model catalog
 
-The additive [`pyslam.visual_models` catalog](./visual_features.md) records constructor symbols, capabilities, dependency groups and source provenance without importing inference frameworks. Its lazy factories resolve constructors on demand; pipeline owners retain stateful extractor instances. The checksum/offline weight resolver is available for individually validated migrations. Existing feature-manager/matcher dispatch, serialized enums, FeatureInfo tables and loop-detector process remain in use.
+The [`pyslam.visual_models` catalog](./visual_features.md#model-catalog-and-inspection-tools) is a list of every visual model integrated in pySLAM: local features, pair matchers and global descriptors for loop closure. It holds only metadata (strings), so reading it never loads a neural network or an inference framework. It is the single place where a model is declared: the `FeatureManager` takes its classes from it, `FeatureInfo` is built from its descriptor metrics, and `feature_tracker_factory` uses its `detector_free` flag. The same records are used to inspect models, install their weights and test the integrations.
 
 <p align="center">
 <img src="./images/shared/visual_model_catalog.png" alt="Visual Model Catalog"  />
 </p>
+
+The classes in the diagram, in simple terms:
+
+- `ModelSpec` (in `model_registry.py`) is the record of one model: its name, its kind (`local_feature`, `pair_matcher` or `global_descriptor`), the `module:symbol` of its class, its dependency group (`core`, `dense_matchers`, `tf_models`, `vpr`), its capabilities (e.g. whether it produces per-keypoint descriptors, or is detector-free), its descriptor metric (`norm`, `max_descriptor_distance`), whether its descriptor needs its own detector (`joint`), and, for self-installing models, the arguments used to prefetch it (`install_kwargs`). The registry holds all records and answers queries such as `get_spec()`, `list_models()` and `spec_for_enum()`. A record can also report the model's provenance and license notes (`legacy_sources.json`).
+- The factory (`get_local_feature()`, `get_pair_matcher()`, `get_global_descriptor()`) builds a model from its name: it looks up the record, imports the class only at that moment (`load_constructor()`) and constructs it. The `FeatureManager` and the installer use `load_constructor()` too. If an optional package is missing, it raises `ModelUnavailable` with the dependency group to install.
+- The weight resolver (`WeightResolver`, `WeightSource`, `verify()` in `weights.py`) downloads model weights from a pinned source (Hugging Face commit, torch.hub, HTTPS), stores them in a cache and checks their SHA-256 checksums listed in `verified_weights.json`. It also supports an offline mode (`PYSLAM_OFFLINE=1`). RDD uses it to verify its weights, and the torch.hub global descriptors (SALAD, BoQ) use its offline flag.
+- The installer (`install.py`) prefetches the models integrated through pinned sources, i.e. the records with `install_kwargs`: it constructs each model once through the factory, which downloads its code and weights, and then verifies the checksums.
+- The command-line tool (`python -m pyslam.visual_models`, also called by `scripts/install_visual_model.sh`) ties these together: `check` and `table` read the registry, `install` runs the installer, and `prefetch` fetches one registered weight file through the resolver.
