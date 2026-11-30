@@ -21,11 +21,7 @@ cd "$ROOT_DIR"
 PYTHON_ENV=$(python3 -c "import sys; print(sys.prefix)")
 echo "PYTHON_ENV: $PYTHON_ENV"
 
-if [[ -n "$CONDA_PREFIX" && -x "$CONDA_PREFIX/bin/python" ]]; then
-    PYTHON_EXE="$CONDA_PREFIX/bin/python"
-else
-    PYTHON_EXE=$(which python3)
-fi
+PYTHON_EXE=$(get_python_exe)
 
 # Check if conda is installed
 if command -v conda &> /dev/null; then
@@ -77,12 +73,21 @@ fi
 # Install torch and related packages
 $SCRIPTS_DIR/install_pip3_torch.sh
 
+# From here on, every pip call keeps numpy, torch and the source-built OpenCV (see scripts/pip_constraints.py)
+write_pip_constraints || print_yellow "WARNING: could not write the pip constraints"
+
 if [[ "$OSTYPE" != "darwin"* ]]; then
 
     # for crestereo
     # Unfortunately, megengine is not supported on macOS with arm architecture
     pip install --upgrade cryptography pyOpenSSL
-    python3 -m pip install megengine -f https://megengine.org.cn/whl/mge.html
+    # megengine wheels exist only for python <= 3.10; skip it otherwise instead of retrying an index that cannot help
+    if python3 -c "import sys; sys.exit(0 if sys.version_info < (3, 11) else 1)"; then
+        python3 -m pip install --retries 1 --timeout 15 megengine -f https://megengine.org.cn/whl/mge.html || \
+            print_yellow "megengine install failed (optional: DepthEstimatorCrestereoPytorch is an equivalent alternative)"
+    else
+        print_yellow "Skipping megengine: no wheels for python $(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")') (optional: use DepthEstimatorCrestereoPytorch)"
+    fi
     #pip install megengine  # This brings issues with non-supported CUDA architecture on my machine
     # NOTE: if you do not succeed in installing megengine in your system with the pre-built wheels, you can try to install it from source with the following command:
     #   $SCRIPTS_DIR/install_megengine.sh    

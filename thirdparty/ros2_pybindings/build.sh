@@ -43,7 +43,13 @@ OpenCV_DIR="$SCRIPT_DIR/../opencv/install/lib/cmake/opencv4"
 # Check if OpenCV_DIR was already set in the external options
 if [[ ! "$EXTERNAL_OPTIONS" == *"OpenCV_DIR"* ]]; then
     EXTERNAL_OPTIONS="$EXTERNAL_OPTIONS -DOpenCV_DIR=$OpenCV_DIR"
-fi 
+fi
+
+# Use the active (pyslam) python: otherwise find_package(Python3) may pick the newest python on PATH,
+# so the module is built for the wrong interpreter and ament (jazzy) runs its helpers with a python lacking catkin_pkg.
+if [[ ! "$EXTERNAL_OPTIONS" == *"Python3_EXECUTABLE"* ]]; then
+    EXTERNAL_OPTIONS="$EXTERNAL_OPTIONS -DPython3_EXECUTABLE=$(command -v python3)"
+fi
 
 echo "EXTERNAL_OPTIONS: $EXTERNAL_OPTIONS"
 
@@ -66,6 +72,20 @@ if [[ "$ROS2_INSTALL_PATH" == *"rolling"* ]]; then
 fi
 
 if [ -n "$ROS2_INSTALL_PATH" ]; then
+
+    # Partial ROS 2 installs (e.g. leftovers of a distro for an older Ubuntu after a dist-upgrade)
+    # may lack packages we need: skip with a clear message instead of failing inside CMake.
+    MISSING_ROS2_PKGS=""
+    for pkg in rclcpp sensor_msgs rosbag2_cpp rosbag2_storage message_filters cv_bridge; do
+        if [ ! -d "$ROS2_INSTALL_PATH/share/$pkg" ]; then
+            MISSING_ROS2_PKGS="$MISSING_ROS2_PKGS $pkg"
+        fi
+    done
+    if [ -n "$MISSING_ROS2_PKGS" ]; then
+        echo "⚠️ Skipping ros2_pybindings: missing ROS 2 packages in $ROS2_INSTALL_PATH:$MISSING_ROS2_PKGS"
+        echo "   Install them (e.g. sudo apt install ros-<distro>-cv-bridge) and rerun this script."
+        exit 0
+    fi
 
     source $ROS2_INSTALL_PATH/setup.bash
 

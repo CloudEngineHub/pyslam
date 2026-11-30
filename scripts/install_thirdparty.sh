@@ -192,24 +192,31 @@ if [ ! -d ml_depth_pro ]; then
     #git checkout b2cd0d51daa95e49277a9f642f7fd736b7f9e91d # use this commit if you hit any problems
 
     git apply ../ml_depth_pro.patch
-
-    source get_pretrained_models.sh   # Files will be downloaded to `ml_depth_pro/checkpoints` directory. 
+    # NOTE: checkpoints/depth_pro.pt is downloaded on first use (pyslam/visual_models/legacy_weights.json)
 fi
 
 cd $ROOT_DIR
 
 
 print_blue "=================================================================="
-print_blue "Configuring and building thirdparty/depth_anything_v2 ..."
+print_blue "Configuring and building thirdparty/ml_depth_pro_2 ..."
 
-if [[ -n "$CONDA_PREFIX" && -x "$CONDA_PREFIX/bin/python" ]]; then
-    PYTHON_EXE="$CONDA_PREFIX/bin/python"
-else
-    PYTHON_EXE=$(which python3)
+cd thirdparty
+if [ ! -d ml_depth_pro_2 ]; then
+    git clone https://github.com/apple-aiml-research/ml-depth-pro-2.git ml_depth_pro_2
+    cd ml_depth_pro_2
+    git checkout aa389cbb0b74341664ed663a0966c859905cd6c0 # tested version
+    # NOTE: checkpoints/depthpro2-*.pt are downloaded on first use (pyslam/visual_models/legacy_weights.json)
 fi
-ensure_python_package "$PYTHON_EXE" "requests" requests || exit 1
-ensure_python_package "$PYTHON_EXE" "gdown" gdown || exit 1
-ensure_python_package "$PYTHON_EXE" "tqdm" tqdm || exit 1
+# Imported from thirdparty/ml_depth_pro_2/src (config_libs.yaml), so only the runtime dependencies are
+# installed (not the CLI ones). Its DINOv3 backbones need timm>=1.0.27 (see install_pip3_semantics.sh).
+pip install "timm>=1.0.27,<1.1" "av>=14.1" "pillow>=11.3" pillow-heif "huggingface-hub>=1.0"
+
+cd $ROOT_DIR
+
+
+print_blue "=================================================================="
+print_blue "Configuring and building thirdparty/depth_anything_v2 ..."
 
 cd thirdparty
 if [ ! -d depth_anything_v2 ]; then
@@ -220,12 +227,7 @@ if [ ! -d depth_anything_v2 ]; then
     git apply ../depth_anything_v2.patch
     cd ..
 fi
-
-if [ -f depth_anything_v2/download_metric_models.py ]; then
-    cd depth_anything_v2
-    "$PYTHON_EXE" download_metric_models.py
-    cd ..
-fi
+# NOTE: the metric checkpoints are downloaded on first use (pyslam/visual_models/legacy_weights.json)
 
 cd $ROOT_DIR
 
@@ -246,9 +248,7 @@ if [ ! -d raft_stereo ]; then
     cd raft_stereo
     #git checkout 6068c1a26f84f8132de10f60b2bc0ce61568e085 # use this commit if you hit any problems
 
-    git apply ../raft_stereo.patch
-    
-    ./download_models.sh
+    # NOTE: models/ is downloaded on first use (pyslam/visual_models/legacy_weights.json)
 fi
 
 cd $ROOT_DIR
@@ -264,8 +264,7 @@ if [ ! -d crestereo ]; then
     #git checkout ad3a1613bdedd88b93247e5f002cb7c80799762d # use this commit if you hit any problems
 
     git apply ../crestereo.patch
-    
-    ./download_models.py
+    # NOTE: models/ is downloaded on first use (pyslam/visual_models/legacy_weights.json)
 fi
 
 cd $ROOT_DIR
@@ -280,8 +279,7 @@ if [ ! -d crestereo_pytorch ]; then
     #git checkout b6c7a9fe8dc2e9e56ba7b96f4677312309282d15 # use this commit if you hit any problems
 
     git apply ../crestereo_pytorch.patch
-    
-    ./download_models.py
+    # NOTE: models/ is downloaded on first use (pyslam/visual_models/legacy_weights.json)
 fi
 
 cd $ROOT_DIR
@@ -309,11 +307,7 @@ if [ "$CUDA_VERSION" != "0" ]; then
             python setup.py build_ext --inplace
         fi
         cd ../../../../    
-        make_dir checkpoints
-        cd checkpoints
-        if [ ! -f MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth ]; then
-            wget https://download.europe.naverlabs.com/ComputerVision/MASt3R/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth
-        fi
+        # NOTE: checkpoints/ is downloaded on first use (pyslam/visual_models/legacy_weights.json)
     fi 
 else
     print_yellow "MASt3R requires CUDA. Skipping..."
@@ -339,14 +333,12 @@ if [ "$CUDA_VERSION" != "0" ]; then
             python setup.py build_ext --inplace
         fi
         cd ../../../
-        make_dir checkpoints
-        cd checkpoints
-        cp $ROOT_DIR/thirdparty/mvdust3r_scripts/download_models.py .
-        python download_models.py
+        # NOTE: checkpoints/ is downloaded on first use (only MVD.pth by default, 6.6 GB),
+        # see pyslam/visual_models/legacy_weights.json
     fi
 
 else 
-    print_yellow "MASt3R requires CUDA. Skipping..."
+    print_yellow "MV-DUSt3R requires CUDA. Skipping..."
 fi
 
 cd $ROOT_DIR
@@ -396,6 +388,29 @@ if [ "$CUDA_VERSION" != "0" ]; then
 else
     print_yellow "Fast3R requires CUDA. Skipping..."
 fi 
+
+cd $ROOT_DIR
+
+print_blue "=================================================================="
+print_blue "Configuring and building thirdparty/solv3r ..."
+
+if [ "$CUDA_VERSION" != "0" ]; then
+    # we need CUDA (bfloat16 inference)
+
+    cd thirdparty
+    if [ ! -d solv3r ]; then
+        git clone https://github.com/ubc-vision/solv3r.git solv3r
+        cd solv3r
+        git checkout c3851d30fa5c8574352d6b2e1144b5b25143640d # tested version
+        cd ..
+    fi
+    # Imported from thirdparty/solv3r (config_libs.yaml), so it is not pip-installed: its runtime
+    # dependencies (torch, safetensors, huggingface_hub, scipy, opencv, pillow, onnxruntime) are
+    # already in the pyslam environment. The weights (Hugging Face jgkwak/solv3r, NVIDIA License:
+    # non-commercial research use) are downloaded on first use.
+else
+    print_yellow "SOLV3R requires CUDA. Skipping..."
+fi
 
 print_blue "=================================================================="
 
