@@ -45,7 +45,12 @@ class SuperPointOptions:
         self.weights_path = config.cfg.root_folder + "/thirdparty/superpoint/superpoint_v1.pth"
         print(f"SuperPoint weights: {self.weights_path}")
         self.nms_dist = 3
-        self.conf_thresh = 0.015
+        # Detection threshold on the heatmap. The demo default (0.015) left only ~350 keypoints on TUM
+        # RGB-D frames, below the 500 the stereo/RGB-D initializer needs; with 0.001 (~700 there) the
+        # num_features budget of the FeatureManager, not this threshold, limits the keypoints (as in
+        # LightGlue's SuperPoint, which uses 0.0005). On KITTI this fills the 2000 budget (~1050 at
+        # 0.015) and tracking gets ~1.4-2x slower: lower FeatureTrackerConfig.nFeatures to trade back.
+        self.conf_thresh = 0.001
         self.nn_thresh = 0.7
 
         use_cuda = torch.cuda.is_available() and do_cuda
@@ -56,8 +61,11 @@ class SuperPointOptions:
 
 # convert matrix of pts into list of keypoints
 # N.B.: pts are - 3xN numpy array with corners [x_i, y_i, confidence_i]^T.
+# The SuperPoint frontend returns the integer pixel indices of the full-resolution heatmap, at
+# which it also samples the descriptors: these already are OpenCV coordinates (pixel centers at
+# integers), so no shift is applied (a former +0.5 shift moved every keypoint by half a pixel).
 def convert_superpts_to_keypoints(pts, size=1):
-    shift_int_to_float = 0.5
+    shift_int_to_float = 0.0
     kps = []
     # for p in pts:
     #     print(f'p: {p[0]} {p[1]} {p[2]}')

@@ -47,10 +47,10 @@ except ImportError:
 
 kScriptPath = os.path.realpath(__file__)
 kScriptFolder = os.path.dirname(kScriptPath)
-kRootFolder = kScriptFolder + "/../.."
+kRootFolder = kScriptFolder + "/../../.."
 kSettingsFolder = kRootFolder + "/settings"
 kResultsFolder = kRootFolder + "/results"
-kEvaluationFolder = kRootFolder + "/pyslam/evaluation"
+kEvaluationFolder = kRootFolder + "/pyslam/evaluation/slam"
 
 
 date_time_now = datetime.now()
@@ -230,7 +230,7 @@ class SlamEvaluationManager:
                     f"Dataset settings stereo file {dataset_settings_stereo_path} does not exist"
                 )
             dataset_settings_stereo = load_yaml(
-                open(dataset_settings_stereo_path, \"r\")
+                open(dataset_settings_stereo_path, "r")
             )
             if preset_dataset_settings:
                 dataset_settings_stereo = update_yaml_dict(
@@ -298,7 +298,7 @@ class SlamEvaluationManager:
         Printer.bold(f"log_output_path: {log_output_path}")
         Printer.yellow(f"To see the progress run: $ tail -f {main_log_output_file}")
 
-        source_command = "source " + kRootFolder + "pyenv-activate.sh; "
+        source_command = "source " + os.path.join(kRootFolder, "pyenv-activate.sh") + "; "
         main_slam_path = os.path.join(kRootFolder, "main_slam.py")
         command = (
             source_command

@@ -1,12 +1,12 @@
 <p align="center"><img src="./images/pyslam-logo.png" height="160"></p>
 
-# pySLAM v2.14.0
+# pySLAM v2.16.0
 
 Author: **[Luigi Freda](https://www.luigifreda.com)**
 
  
 **pySLAM** is a hybrid **python/C++** implementation of a *Visual SLAM* pipeline (Simultaneous Localization And Mapping) that supports **monocular**, **stereo** and **RGBD** cameras. It provides the following features in a **single python environment**:
-- A wide range of classical and modern **[local features](#supported-local-features)** and **[matchers](#supported-matchers)** with a convenient interface for their integration, including learned features and dense matchers such as *DeDoDe v2*, *RDD*, *RoMa* and *tiny-RoMa*. All visual models are described by a common [model catalog](./docs/visual_features.md), with a one-command installer (`./scripts/install_visual_model.sh`).
+- A wide range of classical and modern **[local features](#supported-local-features)** and **[matchers](#supported-matchers)** with a convenient interface for their integration, including learned features and matchers such as *DeDoDe v2*, *RDD*, *FlexGlue*, *RoMa* and *tiny-RoMa*. All visual models are described by a common [model catalog](./docs/visual_features.md), with a one-command installer (`./scripts/install_visual_model.sh`).
 - Multiple loop closing methods, including **[descriptor aggregators](#supported-global-descriptors-and-local-descriptor-aggregation-methods)** such as visual Bag of Words (*BoW*, *iBow*), Vector of Locally Aggregated Descriptors (*VLAD*) and modern **[global descriptors](#supported-global-descriptors-and-local-descriptor-aggregation-methods)** (image-wise descriptors such as *SAD*, *NetVLAD*, *HDC-Delf*, *CosPlace*, *EigenPlaces*, *Megaloc*, *SALAD*, *BoQ*).
 - A **[volumetric reconstruction pipeline](#volumetric-reconstruction)** that processes depth and color images using volumetric integration to produce dense reconstructions. It supports different voxel grid models (with semantic support) and **TSDF** with voxel hashing, and incremental **Gaussian Splatting**. 
 - Integration of **[depth prediction models](#depth-prediction)** within the SLAM pipeline. These include *DepthPro*, *DepthAnythingV2*, *DepthAnythingV3*, *RAFT-Stereo*, *CREStereo*, etc.  
@@ -14,7 +14,7 @@ Author: **[Luigi Freda](https://www.luigifreda.com)**
 - Additional tools for VO (Visual Odometry) and SLAM, with built-in support for both **g2o** and **GTSAM**, along with custom Python bindings for features not available in the original libraries.
 - A modular **sparse-SLAM core**, implemented in **both Python and C++** (with custom pybind11 bindings), allowing users to switch between _high-performance/speed_ and _high-flexibility_ modes. The Python and C++ implementations are interoperable: maps saved by one can be loaded by the other. Further details [here](cpp/core/slam/README.md).
 - A C++ **[direct and semi-direct SLAM](docs/direct_slam.md)** pipeline (`main_slam_direct.py`) with three tracking modes: *KLT* tracks, *hybrid* sparse photometric alignment, and an *SVO*-style **semi-direct** mode with a Bayesian inverse-depth filter. It supports **stereo** and **RGBD** input, plus **monocular** in semi-direct mode, with local bundle adjustment and the same loop closing as the sparse pipeline (with a Sim(3) correction for monocular). Further details [here](docs/direct_slam.md).
-- A modular pipeline for **feed-forward inference of 3D scenes from multiple images**. Supports models like *DUSt3R*, *Mast3r*, *MV-DUSt3R*, *VGGT*, *Robust VGGT*, *DepthFromAnythingV3*, *Fast3R*, and *SOLV3R*, with incremental and streaming sessions for views added over time. Further details [here](pyslam/scene_from_views/README.md).
+- A modular pipeline for **feed-forward inference of 3D scenes from multiple images**. Supports models like *DUSt3R*, *Mast3r*, *MV-DUSt3R*, *VGGT*, *Robust VGGT*, *DepthFromAnythingV3*, *Fast3R*, *SOLV3R*, and *LoopMap*, with incremental and streaming sessions for views added over time. Further details [here](pyslam/scene_from_views/README.md).
 - Built-in support for over **[10 dataset types](#datasets)**.
   
 pySLAM serves as a flexible baseline framework to experiment with VO/SLAM techniques, *[local features](#supported-local-features)*, *[descriptor aggregators](#supported-global-descriptors-and-local-descriptor-aggregation-methods)*, *[global descriptors](#supported-global-descriptors-and-local-descriptor-aggregation-methods)*, *[volumetric integration](#volumetric-reconstruction)*, *[depth prediction](#depth-prediction)*, *[semantic mapping](#semantic-mapping-and-image-segmentation)* and *[direct and semi-direct tracking](docs/direct_slam.md)*. It allows to explore, prototype and develop VO/SLAM pipelines both in Python and C++. pySLAM is a research framework and a work in progress.
@@ -53,7 +53,7 @@ See the demo **video** for release v2.10.0
 
 <!-- TOC -->
 
-- [pySLAM v2.14.0](#pyslam-v2140)
+- [pySLAM v2.16.0](#pyslam-v2160)
   - [Table of contents](#table-of-contents)
   - [Overview](#overview)
     - [Main Scripts](#main-scripts)
@@ -83,6 +83,7 @@ See the demo **video** for release v2.10.0
       - [Reload and check your dense reconstruction](#reload-and-check-your-dense-reconstruction)
       - [Controlling the spatial distribution of keyframe FOV centers](#controlling-the-spatial-distribution-of-keyframe-fov-centers)
     - [Depth prediction](#depth-prediction)
+      - [Depth Pro 2](#depth-pro-2)
     - [Semantic mapping and Image Segmentation](#semantic-mapping-and-image-segmentation)
       - [Image Segmentation](#image-segmentation)
       - [Sparse Semantic Mapping](#sparse-semantic-mapping)
@@ -99,6 +100,8 @@ See the demo **video** for release v2.10.0
       - [Run a SLAM evaluation](#run-a-slam-evaluation)
       - [pySLAM performances and comparative evaluations](#pyslam-performances-and-comparative-evaluations)
     - [Feed-forward inference of 3D scenes from multiple image views](#feed-forward-inference-of-3d-scenes-from-multiple-image-views)
+      - [Evaluating scene-from-views models](#evaluating-scene-from-views-models)
+    - [Benchmarking and regression checks](#benchmarking-and-regression-checks)
   - [Supported components and models](#supported-components-and-models)
     - [Supported local features](#supported-local-features)
     - [Supported matchers](#supported-matchers)
@@ -190,11 +193,17 @@ See the demo **video** for release v2.10.0
 
 * `main_map_dense_reconstruction.py` reloads a saved map and uses a configured volumetric integrator to obtain a dense reconstruction (see [here](#volumetric-reconstruction)). 
 
-* `main_slam_evaluation.py` enables automated SLAM evaluation by executing `main_slam.py` across a collection of datasets and configuration presets (see [here](#evaluating-slam)).
-
 * `main_semantic_image_segmentation.py` infers and visualize extracted semantic information on each frame of the selected dataset.
 
-* `main_scene_from_views.py` infers 3D scenes from multiple images using models like DUSt3R, Mast3r, MV-DUSt3R, VGGT, Robust VGGT, DepthFromAnythingV3, Fast3R, and SOLV3R (see [here](#feed-forward-inference-of-3d-scenes-from-multiple-image-views)).  
+* `main_scene_from_views.py` infers 3D scenes from multiple images using models like DUSt3R, Mast3r, MV-DUSt3R, VGGT, Robust VGGT, DepthFromAnythingV3, Fast3R, SOLV3R, and LoopMap (see [here](#feed-forward-inference-of-3d-scenes-from-multiple-image-views)).  
+
+
+**Evaluation**:
+* `main_evaluation_slam.py` enables automated SLAM evaluation by executing `main_slam.py` across a collection of datasets and configuration presets (see [here](#evaluating-slam)).
+
+* `main_evaluation_scene_from_views.py` evaluates the scene-from-views models on datasets with ground truth: camera poses and 3D reconstruction accuracy (see [here](#evaluating-scene-from-views-models)).
+
+* The `benchmarking` folder has performance and regression tools for development, not accuracy reports (see [here](#benchmarking-and-regression-checks)).
 
 Other usage scripts are in the `examples` folder. Automated checks are in `tests`; see [tests/README.md](./tests/README.md).
 
@@ -233,7 +242,7 @@ Grab a coffee. It will take a while.
 
 The install scripts create a **single Python environment** `pyslam` that hosts all the [supported components and models](#supported-components-and-models). If `conda` is available, it automatically uses it; otherwise, it installs and uses `venv`. An internet connection is required.
 
-The models integrated through pinned sources (*DeDoDe v2*, *RDD*, *RoMa*, *tiny-RoMa*, *SALAD*, *BoQ*, *MegaLoc* and the *LoFTR* weights) can be prefetched with `./scripts/install_visual_model.sh`, which also verifies their checksums. They are also downloaded on first use. See [installing models](./docs/visual_features.md#installing-models).
+The models integrated through pinned sources (*DeDoDe v2*, *RDD*, *FlexGlue*, *RoMa*, *tiny-RoMa*, *SALAD*, *BoQ*, *MegaLoc* and the *LoFTR* weights) can be prefetched with `./scripts/install_visual_model.sh`, which also verifies their checksums. They are also downloaded on first use. See [installing models](./docs/visual_features.md#installing-models).
 
 Refer to these links for further details about the specific install procedures that are supported.
 - **Ubuntu**  [=>](#ubuntu)
@@ -245,7 +254,7 @@ Once you completed the install procedure you can jump the [usage section](#usage
 
 ### Main requirements
 
-* Python **3.11.9**
+* Python **3.12.11**
 * OpenCV >=4.10 (see [below](#how-to-install-non-free-opencv-modules))
 * PyTorch >=2.3.1
 * Tensorflow >=2.13.1
@@ -350,7 +359,20 @@ Similarly, you can test the **full SLAM** by running `main_slam.py`:
 
 This will process the same default [KITTI](http://www.cvlibs.net/datasets/kitti/eval_odometry.php) video (available in the folder `data/videos`) by using its corresponding camera calibration file (available in the folder `settings`). You can stop it by clicking on one of the open windows and pressing the key 'Q' or closing the 3D Pangolin GUI. 
 
+`main_slam.py` is the **indirect** (feature-based) pipeline. It detects keypoints, computes descriptors, finds correspondences by descriptor matching, and optimizes poses and map points on reprojection error. It supports monocular, stereo and RGBD input, and its core runs in Python or C++. For descriptor-free tracking, see [Direct and semi-direct SLAM](#direct-and-semi-direct-slam).
+
 ### Direct and semi-direct SLAM
+
+`main_slam_direct.py` differs from `main_slam.py` in how correspondences are found and, depending on the mode, in the error that the pose minimizes:
+
+| Pipeline / mode           | Correspondences             | Pose estimation                                        | Input              |
+| ------------------------- | --------------------------- | ------------------------------------------------------ | ------------------ |
+| `main_slam.py` (indirect) | Descriptor matching         | Reprojection error                                     | Mono, stereo, RGBD |
+| `klt`                     | Lucas-Kanade tracks         | Reprojection error                                     | Stereo, RGBD       |
+| `hybrid`                  | Lucas-Kanade tracks         | Reprojection error, then sparse photometric refinement | Stereo, RGBD       |
+| `semi_direct` (SVO-style) | Photometric patch alignment | Photometric alignment, then reprojection error         | Mono, stereo, RGBD |
+
+"Direct" in the pipeline name means that tracking uses image intensities instead of descriptors. Under the usual taxonomy, which looks at the minimized error, `klt` is still indirect (a descriptor-free KLT front end, as in VINS-Mono). `hybrid` adds a direct refinement step, and `semi_direct` is semi-direct in the SVO sense. In every mode, local BA is geometric (there is no photometric BA). Descriptors are extracted only on separate keyframes for loop closing and relocalization. See the [guide](./docs/direct_slam.md#direct-slam-klt-hybrid-and-semi-direct-tracking) for details.
 
 Select a stereo or RGBD dataset (or a monocular one with `semi_direct` mode) and matching camera settings in `config.yaml`, build `cpp_core` with `./build_cpp_core.sh`, then run. All three modes run on an undistorted pinhole or a raw-pixel model such as native TUM-VI:
 
@@ -360,7 +382,7 @@ python main_slam_direct.py -c config.yaml
 python main_slam_direct.py -c config.yaml --headless --max-frames 100
 ```
 
-`DIRECT_SLAM.mode` selects `klt` (Lucas-Kanade tracks + reprojection-error pose), `hybrid` (`klt` plus sparse photometric refinement and fallback), or `semi_direct` (planar-patch alignment, per-feature alignment, and inverse-depth seeds estimated with the SVO depth filter). `--mode` overrides it for a run. `direct` remains an alias of `hybrid`. "Direct" in the pipeline name means that tracking correspondences come from intensity-based alignment rather than descriptors; the `klt` pose itself is geometric, and `semi_direct` is the SVO-style mode (see the [guide](./docs/direct_slam.md#direct-slam-klt-hybrid-and-semi-direct-tracking)). `klt` and `hybrid` need stereo or RGBD. Monocular input is accepted only for `semi_direct`. Camera settings can select that with `DIRECT_SLAM.monocular.mode` without changing the stereo mode, and `--mode` overrides both. Monocular loop closing applies a Sim(3) correction. Local BA is enabled by default and `--no-local-ba` disables automatic solves. Loop closing follows `Parameters.kUseLoopClosing` (enabled by default) and `--no-loop-closing` skips it. Details and configuration comments are in the [direct-SLAM guide](./docs/direct_slam.md) and [C++ component README](./cpp/core/slam_direct/README.md).
+`DIRECT_SLAM.mode` selects `klt` (Lucas-Kanade tracks + reprojection-error pose), `hybrid` (`klt` plus sparse photometric refinement and fallback), or `semi_direct` (planar-patch alignment, per-feature alignment, and inverse-depth seeds estimated with the SVO depth filter). `--mode` overrides it for a run. `direct` remains an alias of `hybrid`. Monocular input is accepted only for `semi_direct`. Camera settings can select that with `DIRECT_SLAM.monocular.mode` without changing the stereo mode, and `--mode` overrides both. Monocular loop closing applies a Sim(3) correction. Local BA is enabled by default and `--no-local-ba` disables automatic solves. Loop closing follows `Parameters.kUseLoopClosing` (enabled by default) and `--no-loop-closing` skips it. Details and configuration comments are in the [direct-SLAM guide](./docs/direct_slam.md) and [C++ component README](./cpp/core/slam_direct/README.md).
 
 --- 
 
@@ -780,7 +802,7 @@ Press `CTRL+A` and then `CTRL+Q` to exit from `tmux` environment.
 
 #### Run a SLAM evaluation 
 
-The `main_slam_evaluation.py` script enables automated SLAM evaluation by executing `main_slam.py` across a collection of **datasets** and configuration **presets**. The main input to the script is an evaluation configuration file (e.g., `pyslam/evaluation/configs/evaluation.json`) that specifies which datasets and presets to be used. For convenience, sample configurations for the datasets `TUM`, `EUROC` and `KITTI` datasets are already provided in the `pyslam/evaluation/configs/` directory.
+The `main_evaluation_slam.py` script enables automated SLAM evaluation by executing `main_slam.py` across a collection of **datasets** and configuration **presets**. The main input to the script is an evaluation configuration file (e.g., `pyslam/evaluation/slam/configs/evaluation.json`) that specifies which datasets and presets to be used. For convenience, sample configurations for the datasets `TUM`, `EUROC` and `KITTI` datasets are already provided in the `pyslam/evaluation/slam/configs/` directory.
 
 For each evaluation run, results are stored in a dedicated subfolder within the `results` directory, containing all the computed metrics. These metrics are then processed and compared. The final output is a report, available in `PDF`, `LaTeX`, and `HTML` formats, that includes comparison tables summarizing the *Absolute Trajectory Error* (ATE), the maximum deviation from the ground truth trajectory and other metrics. 
 
@@ -804,7 +826,7 @@ When you click the `Draw Ground Truth` button in the GUI (see [here](#slam-gui))
 
 The folder `pyslam/scene_from_views` implements the `scene_from_views` factory: a **unified interface for feed-forward 3D scene reconstruction from multiple views** with a shared `reconstruct()` pipeline (`preprocess_images()` → `infer()` → `postprocess_results()`), plus optional optimizer post-processing. The API is consistent across models while preserving model-specific optimizations. See the main script `main_scene_from_views.py`.
 
-- Feed-forward multi-view reconstruction (poses + fused 3D geometry directly from images): `SceneFromViewsDust3r`, `SceneFromViewsMast3r`, `SceneFromViewsMvdust3r`, `SceneFromViewsVggt`, `SceneFromViewsVggtRobust`, `SceneFromViewsFast3r`, `SceneFromViewsSolv3r`.
+- Feed-forward multi-view reconstruction (poses + fused 3D geometry directly from images): `SceneFromViewsDust3r`, `SceneFromViewsMast3r`, `SceneFromViewsMvdust3r`, `SceneFromViewsVggt`, `SceneFromViewsVggtRobust`, `SceneFromViewsFast3r`, `SceneFromViewsSolv3r`, `SceneFromViewsLoopMap`.
 - Monocular depth pipeline with optional pose/intrinsic outputs when supported by the model variant: `SceneFromViewsDepthAnythingV3`.
 - Global alignment stage for merging views (defaults): `SceneFromViewsDust3r` uses dense alignment; `SceneFromViewsMast3r` uses sparse alignment (both are configurable).
 - Robust view filtering / outlier rejection: `SceneFromViewsVggtRobust` uses anchor-based attention + cosine scoring to reject low-confidence views, then re-runs inference on the survivors.
@@ -816,6 +838,27 @@ Note that `DUSt3R` and `MASt3R` are pairwise models: they take two images at a t
 All models return a standardized `SceneFromViewsResult` with consistent field names; optional outputs (meshes, intrinsics, depth maps, confidences) may be `None` depending on the model. The factory pattern allows easy switching between models while maintaining the same interface.
 
 Further details [here](pyslam/scene_from_views/README.md).
+
+#### Evaluating scene-from-views models
+
+The `main_evaluation_scene_from_views.py` script runs a set of scene-from-views models on frame sets of datasets with ground truth and compares their results. Each model runs in its own process on each frame set, and an out-of-memory error or a crash fails only that run. The main input is an evaluation configuration file (e.g., `pyslam/evaluation/scene_from_views/configs/evaluation_tum.json`) that lists the datasets (in the format of the dataset blocks of `config.yaml`), the frame sets (start frame, number of frames, stride), the models (one-shot `reconstruct()`, or an `incremental`/`streaming` session) and the metric parameters.
+```bash
+./main_evaluation_scene_from_views.py -c pyslam/evaluation/scene_from_views/configs/evaluation_tum.json
+./main_evaluation_scene_from_views.py --methods VGGT SOLV3R    # only some models
+./main_evaluation_scene_from_views.py --dry-run                # list the runs
+```
+- Camera poses: ATE RMSE after Sim(3) alignment (with evo, as in the SLAM evaluation), pairwise relative rotation and translation-direction errors, RRA/RTA and AUC@30. For sessions, the pose each view got on arrival is also scored (`online_*`).
+- 3D reconstruction: the estimated point cloud is moved into the ground-truth frame with the trajectory alignment and compared with the point cloud of the ground-truth depth maps (accuracy, completeness, Chamfer distance, F-score at 2 and 5 cm), also after an ICP refinement (`icp_*`).
+- Reports: `report.csv`, `report.md` and `report.html`, and plots of the metrics against the number of views, in `results/eval_scene_from_views_<date>/`. An interrupted evaluation can be resumed with `-o <output folder>`; the finished runs are skipped.
+
+### Benchmarking and regression checks
+
+The [benchmarking](./benchmarking/README.md) folder is for development, not for comparing methods. The evaluation scripts above measure how accurate a method is and write HTML/PDF reports. The benchmarking tools check whether a code change made pySLAM slower or less accurate.
+
+- Short, bounded runs: image-pair micro-benchmarks of the visual models per feature tracker preset and device, truncated headless `main_slam.py` runs, camera-model replays.
+- Metrics: mainly timings, memory, tracking states and map size, plus ATE as a sanity check.
+- Output: JSON with machine info and provenance; no HTML report. The `compare_*` and regression scripts compare a baseline against a candidate (for example, two git revisions) and exit non-zero on a regression.
+- They are not part of the pytest suite: they need datasets or prefetched weights (sometimes a GPU) and take minutes.
 
 ---
 
@@ -836,6 +879,7 @@ At present time, the following feature **detectors** are supported:
 * *[BRISK](http://www.margaritachli.com/papers/ICCV2011paper.pdf)*  
 * *[AGAST](http://www.i6.in.tum.de/Main/ResearchAgast)*
 * *[MSER](http://cmp.felk.cvut.cz/~matas/papers/matas-bmvc02.pdf)*
+* *MSD* (maximal self-dissimilarities; it may not work with every OpenCV build)
 * *[StarDector/CenSurE](https://link.springer.com/content/pdf/10.1007%2F978-3-540-88693-8_8.pdf)*
 * *[Harris-Laplace](https://www.robots.ox.ac.uk/~vgg/research/affine/det_eval_files/mikolajczyk_ijcv2004.pdf)* 
 * *[SuperPoint](https://github.com/MagicLeapResearch/SuperPointPretrainedNetwork)*
@@ -854,9 +898,11 @@ At present time, the following feature **detectors** are supported:
 
 The following feature **descriptors** are supported: 
 * *[ORB](http://www.willowgarage.com/sites/default/files/orb_final.pdf)*  
+* *[ORB2](https://github.com/raulmur/ORB_SLAM2)* (ORB-SLAM2 extractor)
 * *[SIFT](https://www.cs.ubc.ca/~lowe/papers/iccv99.pdf)*
 * *[ROOT SIFT](https://www.robots.ox.ac.uk/~vgg/publications/2012/Arandjelovic12/arandjelovic12.pdf)*
 * *[SURF](http://people.ee.ethz.ch/~surf/eccv06.pdf)*    
+* *[KAZE](https://www.doc.ic.ac.uk/~ajd/Publications/alcantarilla_etal_eccv2012.pdf)*
 * *[AKAZE](http://www.bmva.org/bmvc/2013/Papers/paper0013/paper0013.pdf)* 
 * *[BRISK](http://www.margaritachli.com/papers/ICCV2011paper.pdf)*     
 * *[FREAK](https://www.researchgate.net/publication/258848394_FREAK_Fast_retina_keypoint)* 
@@ -877,9 +923,11 @@ The following feature **descriptors** are supported:
 * *[Contextdesc](https://github.com/lzx551402/contextdesc)*
 * *[LFNet](https://github.com/vcg-uvic/lf-net-release)*
 * *[R2D2](https://github.com/naver/r2d2)*
+* *[Key.Net](https://github.com/axelBarroso/Key.Net)* (Key.Net detector + HardNet descriptor)
 * *[BEBLID](https://raw.githubusercontent.com/iago-suarez/BEBLID/master/BEBLID_Boosted_Efficient_Binary_Local_Image_Descriptor.pdf)*
 * *[DISK](https://arxiv.org/abs/2006.13566)*
 * *[ALIKED](https://arxiv.org/abs/2304.03608)*
+* *[LightGlue SIFT](https://github.com/cvg/LightGlue)* (SIFT configured for LightGlue)
 * *[Xfeat](https://arxiv.org/abs/2404.19174)*
 * *[KeyNetAffNetHardNet](https://github.com/axelBarroso/Key.Net)* (KeyNet detector + AffNet + HardNet descriptor).
 * *[DeDoDe v2](https://github.com/Parskatt/DeDoDe)* (DeDoDe v2 detector + DeDoDe descriptor, via kornia).
@@ -900,6 +948,7 @@ The function `feature_tracker_factory()` can be found in the file `pyslam/local_
 * *[FLANN](https://www.semanticscholar.org/paper/Fast-Approximate-Nearest-Neighbors-with-Automatic-Muja-Lowe/35d81066cb1369acf4b6c5117fcbb862be2af350)* 
 * *[XFeat](https://arxiv.org/abs/2404.19174)*      
 * *[LightGlue](https://arxiv.org/abs/2306.13643)*
+* *[FlexGlue](https://github.com/cvg/FlexGlue)*: matches the keypoints of any detector (e.g. ALIKED, SuperPoint, ORB2) through dense DINOv3 features, without reading their descriptors (see [here](./docs/visual_features.md#keypoint-matcher-flexglue))
 * *[LoFTR](https://arxiv.org/abs/2104.00680)*
 * *[MASt3R](https://arxiv.org/abs/2406.09756)*
 * *[RoMa](https://github.com/Parskatt/RoMa)* and *tiny-RoMa* (dense, detector-free)
@@ -980,6 +1029,7 @@ Both monocular and stereo depth prediction models are available. SGBM algorithm 
 * [VGGT](https://github.com/facebookresearch/vggt): Visual Geometry Grounded Transformer
 * [Robust VGGT](https://github.com/cvlab-kaist/RobustVGGT.git): Emergent Outlier View Rejection in Visual Geometry Grounded Transformers
 * [SOLV3R](https://arxiv.org/abs/2611.02857): 3D Looped Transformer as a Multi-view Solver
+* [LoopMap](https://arxiv.org/abs/2612.10865): Structure-from-Motion by Looping a Feedforward Transformer
 
 See [here](./docs/scene_from_views.md) for further details about `SceneFromViews` architecture. 
 
@@ -1252,6 +1302,7 @@ Moreover, you may want to have a look at the OpenCV [guide](https://docs.opencv.
 * [DeDoDe](https://github.com/Parskatt/DeDoDe)
 * [RDD](https://github.com/xtcpete/rdd)
 * [RoMa](https://github.com/Parskatt/RoMa)
+* [FlexGlue](https://github.com/cvg/FlexGlue)
 * [SALAD](https://github.com/serizba/salad)
 * [Bag-of-Queries (BoQ)](https://github.com/amaralibey/Bag-of-Queries)
 * [VGGT](https://github.com/facebookresearch/vggt.git) and [Robust VGGT](https://github.com/cvlab-kaist/RobustVGGT.git)
